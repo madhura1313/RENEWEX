@@ -12,6 +12,20 @@
   --color-sky-blue: #38bdf8;
   --color-gold-accent: #f59e0b;
   --color-orange-accent: #fb923c;
+
+  --animate-scanner-pan: scanner-pan 2.5s ease-in-out infinite;
+  --animate-bounce-subtle: bounce-subtle 3s ease-in-out infinite;
+
+  @keyframes scanner-pan {
+    0% { transform: translateY(0%); }
+    50% { transform: translateY(180px); }
+    100% { transform: translateY(0%); }
+  }
+
+  @keyframes bounce-subtle {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-4px); }
+  }
 }
 
 body {
