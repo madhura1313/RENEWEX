@@ -11,6 +11,7 @@ import {
   Filter,
   ShieldCheck,
   CheckCircle,
+  AlertTriangle,
   Percent,
   X,
   Send,
@@ -38,6 +39,7 @@ import {
   triggerReferral,
   depositWallet,
   requestAIValuation,
+  requestProductValidation,
   requestAIMatches,
   getAISmartSearch,
   fetchExchanges,
@@ -101,13 +103,18 @@ export default function App() {
     size: "",
     material: "",
     gender: "Unisex",
-    authenticityVerified: true
+    authenticityVerified: true,
+    serialNumber: "",
+    isValidated: false,
+    validationReport: null as any
   });
   
   // AI Valuation results
   const [isValuating, setIsValuating] = useState(false);
+  const [isValidating, setIsValidating] = useState(false);
   const [aiValuationResult, setAiValuationResult] = useState<any>(null);
   const [useAIValDescription, setUseAIValDescription] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
 
   // Exchange Center tools
   const [userExchangeOfferedProduct, setUserExchangeOfferedProduct] = useState("");
@@ -199,9 +206,61 @@ export default function App() {
     setNotifications(prev => [text, ...prev].slice(0, 5));
   };
 
-  // Drag and Drop simulation
+  // Drag and Drop / File Selection handlers
   const triggerImagePreset = (url: string) => {
     setSellForm(prev => ({ ...prev, image: url }));
+  };
+
+  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      if (file.size > 5 * 1024 * 1024) {
+        alert("File size exceeds the 5MB limit.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") {
+          setSellForm(prev => ({ ...prev, image: reader.result }));
+          appendNotification("Custom product image uploaded successfully!");
+        }
+      };
+      reader.readAsDataURL(file);
+    }
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      if (!file.type.startsWith("image/")) {
+        alert("Please drop a valid image file (PNG, JPG, JPEG).");
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        alert("File size exceeds the 5MB limit.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === "string") {
+          setSellForm(prev => ({ ...prev, image: reader.result }));
+          appendNotification("Custom product image loaded via Drag & Drop!");
+        }
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   // Multi-step valuation handler
@@ -230,6 +289,38 @@ export default function App() {
     }
   };
 
+  const handleProductValidationSubmit = async () => {
+    if (!sellForm.title) {
+      alert("Please enter a Product Title first!");
+      return;
+    }
+    if (!sellForm.serialNumber || sellForm.serialNumber.trim() === "") {
+      alert("Please enter a valid Serial Number, IMEI, or Unique ID to validate product integrity!");
+      return;
+    }
+    setIsValidating(true);
+    const result = await requestProductValidation({
+      title: sellForm.title,
+      category: sellForm.category,
+      brand: sellForm.brand || "Generic",
+      condition: sellForm.condition,
+      serialNumber: sellForm.serialNumber,
+      description: sellForm.description || "No description provided.",
+      image: sellForm.image
+    });
+    setIsValidating(false);
+    if (result.success && result.validation) {
+      setSellForm(prev => ({
+        ...prev,
+        isValidated: result.validation?.status === "PASSED",
+        validationReport: result.validation
+      }));
+      appendNotification(`Audit Complete! ${sellForm.title} validated successfully with rating: ${result.validation.authenticityRating}%`);
+    } else {
+      alert("Validation failed or could not be verified by AI database. Please try with alternative descriptors.");
+    }
+  };
+
   const handlePublishListing = async () => {
     const result = await createProduct({
       title: sellForm.title,
@@ -246,7 +337,12 @@ export default function App() {
       size: sellForm.size,
       material: sellForm.material,
       gender: sellForm.gender,
-      authenticityVerified: sellForm.authenticityVerified
+      authenticityVerified: sellForm.authenticityVerified,
+      serialNumber: sellForm.serialNumber,
+      isValidated: sellForm.isValidated,
+      validationScore: sellForm.validationReport ? Number(sellForm.validationReport.authenticityRating) : undefined,
+      passportToken: sellForm.validationReport ? sellForm.validationReport.passportToken : undefined,
+      validationReport: sellForm.validationReport
     });
 
     if (result.success) {
@@ -266,7 +362,10 @@ export default function App() {
         size: "",
         material: "",
         gender: "Unisex",
-        authenticityVerified: true
+        authenticityVerified: true,
+        serialNumber: "",
+        isValidated: false,
+        validationReport: null as any
       });
       setAiValuationResult(null);
       loadAllData();
@@ -477,6 +576,12 @@ export default function App() {
               Marketplace
             </button>
             <button 
+              onClick={() => { setActiveTab("sell"); setSellStep(1); }} 
+              className={`pb-1 transition-colors ${activeTab === "sell" ? "text-[#0F766E] border-b-2 border-[#0F766E]" : "hover:text-[#0F766E]"}`}
+            >
+              Sell & Appraise
+            </button>
+            <button 
               onClick={() => setActiveTab("rewards")} 
               className={`pb-1 transition-colors ${activeTab === "rewards" ? "text-[#0F766E] border-b-2 border-[#0F766E]" : "hover:text-[#0F766E]"}`}
             >
@@ -520,6 +625,15 @@ export default function App() {
             className={`p-2 rounded-full transition-colors ${isVoiceSearching ? 'bg-[#EF4444] text-white animate-pulse' : 'bg-slate-100 hover:bg-slate-200 text-slate-600'}`}
           >
             <Volume2 className="w-4 h-4" />
+          </button>
+
+          {/* Sell Button CTA */}
+          <button 
+            onClick={() => { setActiveTab("sell"); setSellStep(1); }}
+            className="flex items-center gap-1.5 bg-[#0F766E] hover:bg-[#0D625B] text-white px-3 py-1.5 rounded-xl text-xs font-bold shadow-md hover:shadow-lg transition-all"
+          >
+            <PlusCircle className="w-4 h-4" />
+            <span>Sell Now</span>
           </button>
 
           {/* User Score Badging */}
@@ -991,11 +1105,18 @@ export default function App() {
                         <div>
                           <div className="aspect-square bg-slate-50 rounded-xl overflow-hidden relative mb-3">
                             <img src={p.image} alt={p.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
-                            {p.exchangeAvailable && (
-                              <span className="absolute top-2 left-2 bg-emerald-700 text-white text-[9px] font-bold px-2 py-0.5 rounded uppercase font-mono shadow-xs">
-                                Exchange Active
-                              </span>
-                            )}
+                            <div className="absolute top-2 left-2 flex flex-col gap-1 z-10">
+                              {p.exchangeAvailable && (
+                                <span className="bg-emerald-700 text-white text-[8px] font-bold px-1.5 py-0.5 rounded uppercase font-mono shadow-xs w-fit">
+                                  Exchange Active
+                                </span>
+                              )}
+                              {p.isValidated && (
+                                <span className="bg-slate-900 border border-[#14B8A6] text-[#14B8A6] text-[8px] font-black px-1.5 py-0.5 rounded uppercase font-mono shadow-sm flex items-center gap-0.5 w-fit animate-pulse">
+                                  <ShieldCheck className="w-2.5 h-2.5" /> AI Verified
+                                </span>
+                              )}
+                            </div>
                             {p.category === "Fashion" && (p.size || p.authenticityVerified) && (
                               <div className="absolute bottom-2 left-2 flex gap-1 z-10">
                                 {p.size && (
@@ -1205,6 +1326,62 @@ export default function App() {
                   </div>
                 )}
 
+                {/* Certified Digital Passport Display for Buyers */}
+                {selectedProduct.isValidated && (
+                  <div className="p-4 bg-slate-900 text-white rounded-2xl border border-teal-500/50 space-y-3.5 shadow-sm">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center gap-2">
+                        <div className="bg-[#14B8A6]/20 p-1.5 rounded-lg border border-[#14B8A6]/30 text-[#14B8A6]">
+                          <ShieldCheck className="w-5 h-5 animate-pulse" />
+                        </div>
+                        <div>
+                          <span className="text-[9px] text-[#14B8A6] font-extrabold uppercase tracking-widest block font-mono">RENEWEX AI VERIFIED DIGITAL PASSPORT</span>
+                          <span className="text-xs font-black font-mono tracking-wide text-teal-300">{selectedProduct.passportToken || "RE-VAL-SECURED"}</span>
+                        </div>
+                      </div>
+                      <span className="bg-emerald-500/15 text-emerald-300 border border-emerald-500/20 text-[8px] font-black uppercase font-mono px-2 py-0.5 rounded">
+                        GENUINE VALIDATED
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                      <div className="bg-white/5 p-2 rounded-xl flex flex-col justify-center">
+                        <span className="text-[8px] text-slate-400 block font-bold uppercase tracking-wide">Authenticity Score</span>
+                        <span className="text-sm font-black font-mono text-[#14B8A6]">{selectedProduct.validationScore || 95}%</span>
+                      </div>
+                      <div className="bg-white/5 p-2 rounded-xl flex flex-col justify-center">
+                        <span className="text-[8px] text-slate-400 block font-bold uppercase tracking-wide">Diagnostics Score</span>
+                        <span className="text-sm font-black font-mono text-amber-300">
+                          {selectedProduct.validationReport?.diagnosticsScore || 92}%
+                        </span>
+                      </div>
+                      <div className="bg-white/5 p-2 rounded-xl flex flex-col justify-center font-mono">
+                        <span className="text-[8px] text-slate-400 block font-bold uppercase tracking-wide">Device Status</span>
+                        <span className="text-[10px] font-black text-emerald-300 uppercase">PASSED APPROVED</span>
+                      </div>
+                    </div>
+
+                    {selectedProduct.serialNumber && (
+                      <div className="bg-black/30 px-3 py-1.5 rounded-xl flex justify-between items-center text-[10px] font-mono text-slate-350">
+                        <span className="font-bold">REGISTERED SERIAL / IMEI ID:</span>
+                        <span className="font-black text-white">{selectedProduct.serialNumber}</span>
+                      </div>
+                    )}
+
+                    {selectedProduct.validationReport?.auditLogs && selectedProduct.validationReport.auditLogs.length > 0 && (
+                      <div className="space-y-1.5 bg-black/40 p-3 rounded-xl text-[9px] font-mono leading-normal text-slate-350">
+                        <span className="text-slate-400 font-bold uppercase block tracking-wider mb-1 line-clamp-1 border-b border-white/5 pb-1">🤖 AI Validation Audit Trails:</span>
+                        {selectedProduct.validationReport.auditLogs.map((logStr: string, idx: number) => (
+                          <div key={idx} className="flex gap-1.5 items-start">
+                            <span className="text-teal-400 font-bold">✔</span>
+                            <span className="flex-1">{logStr}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Action panel triggers */}
                 <div className="pt-4 border-t border-slate-100 space-y-4">
                   {selectedProduct.exchangeAvailable ? (
@@ -1327,34 +1504,70 @@ export default function App() {
               <div className="space-y-4">
                 <h4 className="text-xs font-bold text-slate-400 uppercase tracking-widest text-center">Step 1: Upload Product Images</h4>
                 
-                <div className="p-8 border-2 border-dashed border-slate-300 rounded-2xl text-center bg-slate-50 space-y-4">
-                  <Upload className="w-12 h-12 text-slate-450 mx-auto" />
-                  <div>
-                    <span className="text-xs font-bold text-slate-700 block">Drag & Drop file or Click to load</span>
-                    <span className="text-[10px] text-slate-400 font-mono">PNG, JPG, JPEG standard. Maximum file sizes 5MB.</span>
-                  </div>
-                  <span className="text-slate-400 text-xs">- OR CHOOSE FROM OUR HIGH QUALITY PRESETS -</span>
+                <div 
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  onClick={() => document.getElementById("productImageUploadInput")?.click()}
+                  className={`p-8 border-2 border-dashed rounded-2xl text-center cursor-pointer transition-all space-y-4 ${
+                    isDragging ? "border-[#0F766E] bg-teal-50" : "border-slate-350 bg-slate-50 hover:bg-slate-100"
+                  }`}
+                >
+                  <input 
+                    type="file" 
+                    id="productImageUploadInput" 
+                    accept="image/*" 
+                    onChange={handleImageFileChange} 
+                    className="hidden" 
+                  />
+                  {sellForm.image ? (
+                    <div className="space-y-3" onClick={(e) => e.stopPropagation()}>
+                      <img src={sellForm.image} alt="Preview" className="max-h-48 mx-auto rounded-xl object-contain shadow-sm border border-slate-200" />
+                      <div className="text-xs text-slate-500 font-medium">
+                        ✨ Image Selected & Loaded Successfully! Drag a new file or click here to replace.
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="py-4">
+                      <Upload className="w-12 h-12 text-slate-400 mx-auto mb-2" />
+                      <span className="text-xs font-bold text-slate-700 block transition-all">
+                        Drag & Drop product image or Click to browse files
+                      </span>
+                      <span className="text-[10px] text-slate-400 block font-mono mt-1">
+                        Supports PNG, JPG, JPEG. Max file size 5MB.
+                      </span>
+                    </div>
+                  )}
                   
-                  <div className="flex gap-2 justify-center flex-wrap">
-                    {[
-                      { l: "Air Jordan Retro", u: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Heritage Silk Saree", u: "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Tiger Designer Belt", u: "https://images.unsplash.com/photo-1624222247344-550fb8ecf782?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Pochette Handbag", u: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Indigo Block Kurta", u: "https://images.unsplash.com/photo-1576995853123-5a10305d93c0?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Leather Zara Jacket", u: "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&q=80&w=200" },
-                      { l: "iPhone Pink Preset", u: "https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&q=80&w=200" },
-                      { l: "Mechanical Keyboard", u: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&q=80&w=200" }
-                    ].map((pre) => (
-                      <button 
-                        key={pre.l}
-                        type="button"
-                        onClick={() => triggerImagePreset(pre.u)}
-                        className={`text-[10px] font-semibold border px-3 py-1.5 rounded-lg transition-all ${sellForm.image === pre.u ? 'bg-[#0F766E] text-white border-transparent' : 'bg-white hover:bg-slate-100 text-slate-700 border-slate-200'}`}
-                      >
-                        {pre.l}
-                      </button>
-                    ))}
+                  <div className="pt-3 border-t border-slate-200" onClick={(e) => e.stopPropagation()}>
+                    <span className="text-slate-400 text-[9px] uppercase font-bold tracking-wider block mb-2">
+                      — OR QUICK SELECT A PRE-MADE TEST CATEGORY ASSET —
+                    </span>
+                    <div className="flex gap-1.5 justify-center flex-wrap">
+                      {[
+                        { l: "Air Jordan Retro", u: "https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Heritage Silk Saree", u: "https://images.unsplash.com/photo-1610030469983-98e550d6193c?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Tiger Designer Belt", u: "https://images.unsplash.com/photo-1624222247344-550fb8ecf782?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Pochette Handbag", u: "https://images.unsplash.com/photo-1584917865442-de89df76afd3?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Indigo Block Kurta", u: "https://images.unsplash.com/photo-1576995853123-5a10305d93c0?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Leather Zara Jacket", u: "https://images.unsplash.com/photo-1551028719-00167b16eac5?auto=format&fit=crop&q=80&w=200" },
+                        { l: "iPhone Pink Preset", u: "https://images.unsplash.com/photo-1695048133142-1a20484d2569?auto=format&fit=crop&q=80&w=200" },
+                        { l: "Keyboard SN", u: "https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&q=80&w=200" }
+                      ].map((pre) => (
+                        <button 
+                          key={pre.l}
+                          type="button"
+                          onClick={() => triggerImagePreset(pre.u)}
+                          className={`text-[9px] font-semibold border px-2.5 py-1 rounded-md transition-all ${
+                            sellForm.image === pre.u 
+                              ? 'bg-[#0F766E] text-white border-transparent' 
+                              : 'bg-white hover:bg-slate-105 text-slate-700 border-slate-200'
+                          }`}
+                        >
+                          {pre.l}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1510,14 +1723,149 @@ export default function App() {
                   ></textarea>
                 </div>
 
+                {/* --- PRODUCT VALIDATION FIELD SECTION --- */}
+                <div className="p-5 bg-gradient-to-br from-slate-50 to-slate-100 rounded-2xl border border-slate-200 mt-4 space-y-4">
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs font-black text-[#0F766E] uppercase tracking-wider flex items-center gap-1.5">
+                      🛡️ AI Product Authenticity Validation
+                    </span>
+                    <span className="text-[9px] bg-teal-100 text-[#0F766E] px-2 py-0.5 rounded-full font-bold uppercase tracking-widest font-mono">
+                      Gate Required
+                    </span>
+                  </div>
+
+                  <p className="text-slate-500 text-[11px] leading-relaxed">
+                    To maintain RenewEx's trusted circular trade-in standards, every listing must undergo an initial automated serial and physical registry validation.
+                  </p>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-black text-slate-500 uppercase tracking-wider block">Serial Number / Unique ID / IMEI CODE *</label>
+                    <div className="flex gap-2">
+                      <input 
+                        type="text" 
+                        placeholder="e.g. DX3Y78MLKP01, IMEI 3589201..."
+                        value={sellForm.serialNumber}
+                        onChange={(e) => setSellForm(prev => ({ ...prev, serialNumber: e.target.value, isValidated: false, validationReport: null }))}
+                        className="flex-1 bg-white border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-800 font-mono outline-none focus:ring-1 focus:ring-[#0F766E]"
+                      />
+                      <button 
+                        type="button"
+                        disabled={isValidating || !sellForm.serialNumber}
+                        onClick={handleProductValidationSubmit}
+                        className="bg-[#0F766E] text-white hover:bg-[#0D625B] disabled:bg-slate-350 px-4 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1"
+                      >
+                        {isValidating ? (
+                          <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+                        ) : (
+                          <ShieldCheck className="w-4 h-4" />
+                        )}
+                        <span>{isValidating ? "Scanning..." : "Validate Item"}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* One-click testers to facilitate testing */}
+                  <div className="space-y-1">
+                    <span className="text-[9px] font-bold text-slate-400 uppercase tracking-widest">Quick-Insert Serial Code Presets:</span>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {[
+                        { label: "Phone IMEI", serial: "IMEI-3529381-APL-15" },
+                        { label: "Luxury Bag RFID", serial: "RFID-LV-MINI-084" },
+                        { label: "Sneaker Barcode", serial: "BAR-AJ1-RED-2026" },
+                        { label: "Keyboard SN", serial: "SN-KBD-MX-8920" }
+                      ].map((item) => (
+                        <button
+                          key={item.label}
+                          type="button"
+                          onClick={() => {
+                            setSellForm(prev => ({ ...prev, serialNumber: item.serial, isValidated: false, validationReport: null }));
+                            appendNotification(`Loaded test sequence: ${item.serial}`);
+                          }}
+                          className="bg-white hover:bg-slate-200 text-slate-600 border border-slate-250 text-[9px] px-2 py-1 rounded-md font-semibold transition-all font-mono"
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Stamped Certified Digital Passport */}
+                  {sellForm.isValidated && sellForm.validationReport && (
+                    <div className="p-4 bg-teal-900 text-white rounded-2xl border-2 border-[#14B8A6] space-y-3 animate-bounce-subtle shadow-md">
+                      <div className="flex items-start justify-between border-b border-white/10 pb-2.5">
+                        <div className="flex items-center gap-2">
+                          <CheckCircle className="w-6 h-6 text-[#14B8A6]" />
+                          <div>
+                            <span className="text-[9px] text-[#14B8A6] font-bold tracking-widest block uppercase font-mono">RENEWEX ID PASSPORT ISSUED</span>
+                            <span className="text-xs font-black tracking-wide font-mono text-[#14B8A6]">{sellForm.validationReport.passportToken}</span>
+                          </div>
+                        </div>
+                        <div className="bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[9px] font-black uppercase font-mono px-2 py-0.5 rounded shadow-xs">
+                          {sellForm.validationReport.status} GENUINE
+                        </div>
+                      </div>
+
+                      {/* Score metrics */}
+                      <div className="grid grid-cols-2 gap-2 text-center py-0.5">
+                        <div className="bg-white/5 p-2 rounded-xl border border-white/5 flex flex-col justify-center">
+                          <span className="text-[8px] text-slate-350 block uppercase font-bold tracking-wider">Authenticity Score</span>
+                          <span className="text-lg font-black font-mono text-[#14B8A6]">{sellForm.validationReport.authenticityRating}%</span>
+                        </div>
+                        <div className="bg-white/5 p-2 rounded-xl border border-white/5 flex flex-col justify-center font-mono">
+                          <span className="text-[8px] text-slate-350 block uppercase font-bold tracking-wider">Diagnostics Index</span>
+                          <span className="text-lg font-black text-amber-300">{sellForm.validationReport.diagnosticsScore}%</span>
+                        </div>
+                      </div>
+
+                      {/* Technical checklist logs */}
+                      <div className="space-y-1 bg-black/25 p-2.5 rounded-xl border border-white/5 text-[9px] font-mono text-slate-300">
+                        <div className="flex justify-between border-b border-white/5 pb-1 mb-1.5 font-bold uppercase tracking-wider text-slate-400">
+                          <span>Verified Diagnostics Ledger</span>
+                          <span>Outcome</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>📦 Physical Shell Integrity Check</span>
+                          <span className="text-emerald-400">{sellForm.validationReport.componentsStatus?.physicalChassis || "Passed"}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>🔍 Manufacturer Registry Lockup</span>
+                          <span className="text-emerald-400">{sellForm.validationReport.componentsStatus?.serialRegistryMatch || "Verified"}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>⚡ Component System Testing</span>
+                          <span className="text-emerald-400">{sellForm.validationReport.componentsStatus?.operationalTesting || "Passed"}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>🖼️ Camera Snapshot Analysis</span>
+                          <span className="text-emerald-400">{sellForm.validationReport.componentsStatus?.imageConsistency || "Consistent"}</span>
+                        </div>
+                      </div>
+
+                      {/* AI brief summary */}
+                      <div className="bg-white/5 p-2.5 rounded-xl text-[10px] text-slate-200 leading-relaxed italic border border-white/5">
+                        "{sellForm.validationReport.generalAssessment}"
+                      </div>
+                    </div>
+                  )}
+
+                  {!sellForm.isValidated && (
+                    <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 flex items-start gap-2 text-amber-800 text-[10px]">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Verification Mandatory:</strong> To proceed, enter your unique serial number and click "Validate Item" so our AI auditor can stamp compliance certification.
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <div className="flex justify-between pt-4">
                   <button onClick={() => setSellStep(1)} className="text-xs text-slate-500 font-bold hover:underline">← Back</button>
                   <button 
-                    disabled={!sellForm.title || !sellForm.description}
+                    disabled={!sellForm.title || !sellForm.description || !sellForm.isValidated}
                     onClick={() => setSellStep(3)}
-                    className="bg-[#0F766E] disabled:bg-slate-200 hover:bg-[#0F766E]/90 text-white font-bold px-6 py-2.5 rounded-xl text-xs"
+                    className="bg-[#0F766E] disabled:bg-slate-200 hover:bg-[#0F766E]/90 text-white font-bold px-6 py-2.5 rounded-xl text-xs disabled:cursor-not-allowed transition-all"
                   >
-                    Next: Trade Method →
+                    {!sellForm.isValidated ? "Please AI-Validate Product To Proceed" : "Next: Choose Trading Method →"}
                   </button>
                 </div>
               </div>

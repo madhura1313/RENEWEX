@@ -20,6 +20,11 @@ export interface Product {
   material?: string;
   gender?: string;
   authenticityVerified?: boolean;
+  serialNumber?: string;
+  isValidated?: boolean;
+  validationScore?: number;
+  passportToken?: string;
+  validationReport?: any;
 }
 
 export interface UserProfile {

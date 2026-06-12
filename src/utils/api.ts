@@ -127,6 +127,45 @@ export async function requestAIValuation(params: {
   }
 }
 
+export async function requestProductValidation(params: {
+  title: string;
+  category: string;
+  brand: string;
+  condition: string;
+  serialNumber: string;
+  description: string;
+  image?: string;
+}): Promise<{
+  success: boolean;
+  validation?: {
+    status: "PASSED" | "FAILED";
+    authenticityRating: number;
+    diagnosticsScore: number;
+    passportToken: string;
+    auditLogs: string[];
+    componentsStatus: {
+      physicalChassis: string;
+      serialRegistryMatch: string;
+      operationalTesting: string;
+      imageConsistency: string;
+    };
+    generalAssessment: string;
+  };
+  usingMock?: boolean;
+}> {
+  try {
+    const res = await fetch(`${API_BASE}/api/ai/validate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    });
+    return await res.json();
+  } catch (error) {
+    console.error("Error in requestProductValidation:", error);
+    return { success: false };
+  }
+}
+
 export async function requestAIMatches(productId: string): Promise<{ success: boolean; matches?: Array<{ product: Product; compatibilityScore: number }> }> {
   try {
     const res = await fetch(`${API_BASE}/api/ai/match`, {
