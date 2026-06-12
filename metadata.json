@@ -1,0 +1,6 @@
+{
+  "name": "RenewEx E-Commerce Exchange",
+  "description": "RenewEx is a premium, full-stack used-product marketplace and trade-in platform featuring live product valuation, interactive chat negotiations, reward points, and dynamic trading.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
